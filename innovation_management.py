@@ -20,10 +20,12 @@ FORECAST_DATA = [
      "level": "畅通"},
 ]
 
-
 # ===================== 数据库操作 =====================
+DB_FILE = "queue_v2.db"
+
+
 def init_db():
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
 
     # 系统配置：存当前叫到的排序权重
@@ -48,7 +50,7 @@ def init_db():
 
 
 def get_current_weight():
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT value FROM system_config WHERE key='current_weight'")
     weight = c.fetchone()[0]
@@ -57,7 +59,7 @@ def get_current_weight():
 
 
 def set_current_weight(weight):
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("UPDATE system_config SET value=?", (weight,))
     conn.commit()
@@ -70,7 +72,7 @@ def get_current_call():
     if current_w == 0:
         return None  # 还没开始叫号
 
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT number, type, sort_weight FROM queue_records WHERE sort_weight = ?", (current_w,))
     res = c.fetchone()
@@ -82,7 +84,7 @@ def get_current_call():
 
 def get_waiting_queue():
     """获取所有等待中的队列，按排序权重升序"""
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT number, type, sort_weight FROM queue_records WHERE status='waiting' ORDER BY sort_weight ASC")
     rows = c.fetchall()
@@ -93,7 +95,7 @@ def get_waiting_queue():
 def get_waiting_count_before(user_weight):
     """计算用户前面有多少人在等待（含顺延号）"""
     current_w = get_current_weight()
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT COUNT(*) FROM queue_records WHERE status='waiting' AND sort_weight > ? AND sort_weight < ?",
               (current_w, user_weight))
@@ -104,7 +106,7 @@ def get_waiting_count_before(user_weight):
 
 def take_new_number():
     """正常取号：排到队尾"""
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
 
     # 找当前最大号码
@@ -123,7 +125,7 @@ def take_new_number():
 
 def batch_generate_test_numbers(count=10):
     """批量生成测试正常号"""
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT MAX(number) FROM queue_records WHERE type='normal'")
     max_num = c.fetchone()[0]
@@ -153,7 +155,7 @@ def rejoin_queue(original_number, original_weight):
     base_weight = int(current_w) + offset - 1
 
     # 找该基准位置已有的最大顺延权重，避免冲突
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("SELECT MAX(sort_weight) FROM queue_records WHERE sort_weight > ? AND sort_weight < ?",
               (base_weight, base_weight + 1))
@@ -200,7 +202,7 @@ def call_next():
 
 def reset_queue():
     """重置所有数据"""
-    conn = sqlite3.connect('queue.db')
+    conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("DELETE FROM queue_records")
     c.execute("UPDATE system_config SET value=0 WHERE key='current_weight'")
@@ -382,5 +384,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
