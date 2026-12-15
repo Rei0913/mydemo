@@ -5,7 +5,7 @@ import sqlite3
 AVG_MINUTES_PER_PERSON = 10  # 单人平均办理时长（分钟）
 START_NUMBER = 1  # 每日起始号码
 ADMIN_PASSWORD = "123456"  # 管理员密码
-AUTO_REFRESH_SECONDS = 8  # 学生端自动刷新间隔（秒）
+AUTO_REFRESH_SECONDS = 15  # 学生端自动刷新间隔（秒）
 PASS_THRESHOLD = 3  # 过号分档阈值
 DEFER_NEAR_OFFSET = 1  # 过号少：插入到当前叫号后第几位
 DEFER_FAR_OFFSET = 3  # 过号多：插入到当前叫号后第几位
@@ -179,6 +179,15 @@ def rejoin_queue(original_number, original_weight):
     return new_weight, offset, wait_count
 
 
+def delete_record(weight):
+    """从队列中删除指定排序权重的记录（取消取号用）"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("DELETE FROM queue_records WHERE sort_weight = ?", (weight,))
+    conn.commit()
+    conn.close()
+
+
 def call_next():
     """叫下一号：按排序权重找下一个等待的号"""
     current_w = get_current_weight()
@@ -279,9 +288,13 @@ def refresh_user_status():
                 st.toast("即将叫到您的号码，请尽快前往大厅！", icon="⚠️")
 
         if st.button("取消取号", use_container_width=True):
+            # 从数据库删除这条排队记录
+            delete_record(my_weight)
+            # 清空本地状态
             st.session_state.my_number = None
             st.session_state.my_type = None
             st.session_state.my_weight = None
+            st.success("已取消取号，已从队列中移除")
             st.rerun()
 
 
