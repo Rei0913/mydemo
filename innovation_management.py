@@ -6,6 +6,7 @@ from datetime import datetime
 AVG_MINUTES_PER_PERSON = 10  # 单人平均办理时长（分钟）
 START_NUMBER = 1  # 每日起始叫号
 ADMIN_PASSWORD = "123456"  # 管理员密码
+AUTO_REFRESH_SECONDS = 5  # 学生端自动刷新间隔（秒）
 
 # 错峰预测数据
 FORECAST_DATA = [
@@ -99,12 +100,11 @@ def batch_generate_test_numbers(count=10):
 def rejoin_queue():
     """过号重新入队：顺延到当前叫号的下一位，标注顺延号"""
     current_num = get_current_number()
-    target_num = current_num + 1  # 目标位置：当前叫号的下一个
+    target_num = current_num + 1
 
     conn = sqlite3.connect('queue.db')
     c = conn.cursor()
 
-    # 向后查找第一个空位，避免号码冲突
     while True:
         c.execute("SELECT number FROM queue_records WHERE number = ?", (target_num,))
         if not c.fetchone():
@@ -143,6 +143,14 @@ def main():
 
     # ========== 学生端 ==========
     with tab_user:
+        # 自动刷新：每5秒自动刷新页面，同步最新叫号状态
+        st.markdown(
+            f"""
+            <meta http-equiv="refresh" content="{AUTO_REFRESH_SECONDS}">
+            """,
+            unsafe_allow_html=True
+        )
+
         current_num = get_current_number()
         wait_count = get_waiting_count()
         wait_time = wait_count * AVG_MINUTES_PER_PERSON
@@ -174,11 +182,16 @@ def main():
             my_wait = max(0, my_num - current_num)
             my_wait_time = my_wait * AVG_MINUTES_PER_PERSON
             is_passed = my_num <= current_num
+            is_calling = my_num == current_num
 
             show_num = f"{my_num} 号（顺延）" if my_type == 'deferred' else f"{my_num} 号"
             st.metric("我的号码", show_num)
 
-            if is_passed:
+            # 叫到号了：显示办理提示
+            if is_calling:
+                st.success("✅ 当前叫到您的号码，请前往窗口办理业务")
+            # 过号了
+            elif is_passed:
                 st.error("⚠️ 您已过号，重新入队将顺延至当前叫号的下一位")
                 if st.button("重新入队", type="primary", use_container_width=True):
                     new_num = rejoin_queue()
@@ -186,6 +199,7 @@ def main():
                     st.session_state.my_type = 'deferred'
                     st.success(f"已重新入队，新号码：{new_num} 号（顺延），下一位即可叫到")
                     st.rerun()
+            # 等待中
             else:
                 st.info(f"前方还有 {my_wait} 人，预计等待 {my_wait_time} 分钟")
                 if my_wait <= 3 and my_wait > 0:
@@ -247,7 +261,7 @@ def main():
                 st.success("已生成10个测试排队号")
                 st.rerun()
 
-            st.caption("提示：叫号后学生端页面自动同步更新状态")
+            st.caption("提示：叫号后学生端页面将在5秒内自动同步更新")
         elif password:
             st.error("密码错误")
 
