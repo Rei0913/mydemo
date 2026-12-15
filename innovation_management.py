@@ -1,12 +1,12 @@
 import streamlit as st
 import sqlite3
-from datetime import datetime
+import time
 
 # ===================== 配置项 =====================
 AVG_MINUTES_PER_PERSON = 10  # 单人平均办理时长（分钟）
 START_NUMBER = 1  # 每日起始叫号
 ADMIN_PASSWORD = "123456"  # 管理员密码
-AUTO_REFRESH_SECONDS = 5  # 学生端自动刷新间隔（秒）
+AUTO_REFRESH_SECONDS = 10  # 学生端排队状态自动刷新间隔（秒）
 
 # 错峰预测数据
 FORECAST_DATA = [
@@ -131,7 +131,52 @@ def reset_queue():
     conn.close()
 
 
-# ===================== 页面交互 =====================
+# ===================== 局部刷新：排队状态 =====================
+@st.fragment(run_every=AUTO_REFRESH_SECONDS)
+def refresh_queue_status():
+    current_num = get_current_number()
+    wait_count = get_waiting_count()
+    wait_time = wait_count * AVG_MINUTES_PER_PERSON
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("当前叫号", current_num)
+    col2.metric("前方等待", f"{wait_count}人")
+    col3.metric("预计等待", f"{wait_time}分钟")
+
+    # 如果用户取号了，同步更新个人状态
+    if st.session_state.get("my_number"):
+        my_num = st.session_state.my_number
+        my_type = st.session_state.my_type
+        my_wait = max(0, my_num - current_num)
+        my_wait_time = my_wait * AVG_MINUTES_PER_PERSON
+        is_passed = my_num <= current_num
+        is_calling = my_num == current_num
+
+        show_num = f"{my_num} 号（顺延）" if my_type == 'deferred' else f"{my_num} 号"
+        st.metric("我的号码", show_num)
+
+        if is_calling:
+            st.success("✅ 当前叫到您的号码，请前往窗口办理业务")
+        elif is_passed:
+            st.error("⚠️ 您已过号，重新入队将顺延至当前叫号的下一位")
+            if st.button("重新入队", type="primary", use_container_width=True):
+                new_num = rejoin_queue()
+                st.session_state.my_number = new_num
+                st.session_state.my_type = 'deferred'
+                st.success(f"已重新入队，新号码：{new_num} 号（顺延），下一位即可叫到")
+                st.rerun()
+        else:
+            st.info(f"前方还有 {my_wait} 人，预计等待 {my_wait_time} 分钟")
+            if my_wait <= 3 and my_wait > 0:
+                st.toast("即将叫到您的号码，请尽快前往大厅！", icon="⚠️")
+
+        if st.button("取消取号", use_container_width=True):
+            st.session_state.my_number = None
+            st.session_state.my_type = None
+            st.rerun()
+
+
+# ===================== 页面主逻辑 =====================
 def main():
     st.set_page_config(page_title="公费医疗排队助手", layout="centered")
     init_db()
@@ -141,25 +186,10 @@ def main():
 
     tab_user, tab_admin = st.tabs(["学生端", "管理员端"])
 
-    # ========== 学生端 ==========
+    # ========== 学生端（自动刷新仅作用于此区域） ==========
     with tab_user:
-        # 自动刷新：每5秒自动刷新页面，同步最新叫号状态
-        st.markdown(
-            f"""
-            <meta http-equiv="refresh" content="{AUTO_REFRESH_SECONDS}">
-            """,
-            unsafe_allow_html=True
-        )
-
-        current_num = get_current_number()
-        wait_count = get_waiting_count()
-        wait_time = wait_count * AVG_MINUTES_PER_PERSON
-
         st.subheader("实时排队情况")
-        col1, col2, col3 = st.columns(3)
-        col1.metric("当前叫号", current_num)
-        col2.metric("前方等待", f"{wait_count}人")
-        col3.metric("预计等待", f"{wait_time}分钟")
+        refresh_queue_status()  # 局部自动刷新
 
         st.divider()
 
@@ -176,39 +206,6 @@ def main():
                 st.success(f"取号成功！您的号码是 {my_num} 号")
                 st.rerun()
             st.caption("取号后可随时查看进度，临近叫号将提醒您")
-        else:
-            my_num = st.session_state.my_number
-            my_type = st.session_state.my_type
-            my_wait = max(0, my_num - current_num)
-            my_wait_time = my_wait * AVG_MINUTES_PER_PERSON
-            is_passed = my_num <= current_num
-            is_calling = my_num == current_num
-
-            show_num = f"{my_num} 号（顺延）" if my_type == 'deferred' else f"{my_num} 号"
-            st.metric("我的号码", show_num)
-
-            # 叫到号了：显示办理提示
-            if is_calling:
-                st.success("✅ 当前叫到您的号码，请前往窗口办理业务")
-            # 过号了
-            elif is_passed:
-                st.error("⚠️ 您已过号，重新入队将顺延至当前叫号的下一位")
-                if st.button("重新入队", type="primary", use_container_width=True):
-                    new_num = rejoin_queue()
-                    st.session_state.my_number = new_num
-                    st.session_state.my_type = 'deferred'
-                    st.success(f"已重新入队，新号码：{new_num} 号（顺延），下一位即可叫到")
-                    st.rerun()
-            # 等待中
-            else:
-                st.info(f"前方还有 {my_wait} 人，预计等待 {my_wait_time} 分钟")
-                if my_wait <= 3 and my_wait > 0:
-                    st.toast("即将叫到您的号码，请尽快前往大厅！", icon="⚠️")
-
-            if st.button("取消取号", use_container_width=True):
-                st.session_state.my_number = None
-                st.session_state.my_type = None
-                st.rerun()
 
         st.divider()
 
@@ -232,7 +229,7 @@ def main():
 
         st.caption("💡 建议优先选择「畅通」时段办理，节省等待时间")
 
-    # ========== 管理员端 ==========
+    # ========== 管理员端（完全不自动刷新，操作不被打断） ==========
     with tab_admin:
         st.subheader("管理员控制台")
         password = st.text_input("管理员密码", type="password")
@@ -261,11 +258,12 @@ def main():
                 st.success("已生成10个测试排队号")
                 st.rerun()
 
-            st.caption("提示：叫号后学生端页面将在5秒内自动同步更新")
+            st.caption("提示：学生端页面将每5秒自动同步最新叫号状态")
         elif password:
             st.error("密码错误")
 
 
 if __name__ == "__main__":
     main()
+
 
