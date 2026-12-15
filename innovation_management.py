@@ -5,10 +5,11 @@ import sqlite3
 AVG_MINUTES_PER_PERSON = 10  # 单人平均办理时长（分钟）
 START_NUMBER = 1  # 每日起始号码
 ADMIN_PASSWORD = "123456"  # 管理员密码
-AUTO_REFRESH_SECONDS = 15  # 学生端自动刷新间隔（秒）
+AUTO_REFRESH_SECONDS = 8  # 学生端自动刷新间隔（秒）
 PASS_THRESHOLD = 3  # 过号分档阈值
 DEFER_NEAR_OFFSET = 1  # 过号少：插入到当前叫号后第几位
 DEFER_FAR_OFFSET = 3  # 过号多：插入到当前叫号后第几位
+WINDOW_COUNT = 3  # 同时办理的窗口数量
 
 # 错峰预测数据
 FORECAST_DATA = [
@@ -215,28 +216,39 @@ def reset_queue():
 def refresh_user_status():
     current_call = get_current_call()
     queue = get_waiting_queue()
-    wait_total = len(queue)
-    wait_time = wait_total * AVG_MINUTES_PER_PERSON
 
     # 顶部状态卡
     col1, col2, col3 = st.columns(3)
+
+    # 当前叫号
     if current_call:
         show_call = current_call["number"] if current_call["type"] == "normal" else "顺延号"
     else:
         show_call = "待开始"
-
     col1.metric("当前叫号", show_call)
-    col2.metric("等待人数", f"{wait_total}人")
-    col3.metric("预计等待", f"{wait_time}分钟")
+
+    # 等待人数 + 预计时间：已取号显示个人数据，未取号显示总数据
+    has_ticket = st.session_state.get("my_number") is not None
+    if has_ticket:
+        my_weight = st.session_state.my_weight
+        personal_wait = get_waiting_count_before(my_weight)
+        personal_time = round(personal_wait * AVG_MINUTES_PER_PERSON / WINDOW_COUNT)
+        col2.metric("您前方等待", f"{personal_wait}人")
+        col3.metric("您预计等待", f"{personal_time}分钟")
+    else:
+        total_wait = len(queue)
+        total_time = round(total_wait * AVG_MINUTES_PER_PERSON / WINDOW_COUNT)
+        col2.metric("队列总等待", f"{total_wait}人")
+        col3.metric("预计总时长", f"{total_time}分钟")
 
     # 个人号码状态
-    if st.session_state.get("my_number"):
+    if has_ticket:
         my_num = st.session_state.my_number
         my_type = st.session_state.my_type
         my_weight = st.session_state.my_weight
 
         my_wait = get_waiting_count_before(my_weight)
-        my_wait_time = my_wait * AVG_MINUTES_PER_PERSON
+        my_wait_time = round(my_wait * AVG_MINUTES_PER_PERSON / WINDOW_COUNT)
 
         show_num = f"{my_num} 号（顺延）" if my_type == 'deferred' else f"{my_num} 号"
         st.metric("我的号码", show_num)
