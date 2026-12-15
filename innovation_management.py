@@ -5,7 +5,7 @@ import sqlite3
 AVG_MINUTES_PER_PERSON = 10  # 单人平均办理时长（分钟）
 START_NUMBER = 1  # 每日起始号码
 ADMIN_PASSWORD = "123456"  # 管理员密码
-AUTO_REFRESH_SECONDS = 15  # 学生端自动刷新间隔（秒）
+AUTO_REFRESH_SECONDS = 8  # 学生端自动刷新间隔（秒）
 PASS_THRESHOLD = 3  # 过号分档阈值
 DEFER_NEAR_OFFSET = 1  # 过号少：插入到当前叫号后第几位
 DEFER_FAR_OFFSET = 3  # 过号多：插入到当前叫号后第几位
